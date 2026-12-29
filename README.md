@@ -48,7 +48,10 @@ boot 镜像由 `.github/build-boot.sh` 按板子生成:DTB 从内核 deb 里取,
 保留内存区(不加载基带),再加 3 档 OPP,最后与内核 release 的 Image.gz/ramdisk
 重新拼装(纯 Python 打包,带 SHA1 id)。
 
-每个 release 附件:`emmc_appsboot-test-signed.mbn`(lk2nd,best-effort)、`verify.txt`、`info.md`。
+每个 release 附件:`verify.txt`、`info.md`,以及 lk2nd 引导器(best-effort):`…-ufi003` 是
+`emmc_appsboot-test-signed.mbn`,`…-jz02` 是 `emmc_appsboot-jz02-test-signed.mbn`。
+引导器必须按板子对应:`lk1st` 的 `LK2ND_COMPATIBLE` 是**编译期写死**的,两块板各编一份
+(`aboot/build.sh` 里 `build_board` 调用两次),不能混刷。
 
 ## Adreno 306 headless GPU
 
@@ -120,5 +123,17 @@ python3 /root/gpu-test/benchmark_gpu.py
   (与上游一致)。若你的设备分区 PARTUUID 不同,需要改这一行,否则起不来。
 - 固件是**无基带**版本:4G 上网、短信、GPS 全部不可用(设计如此),只用 USB/有线/WiFi。
 - `openstick-expanddisk-startup.service` 会在首次启动时把 rootfs 扩到整块 eMMC。
-- 引导器生态要统一:本包是 `thwc,ufi003` 一套(lk2nd + 上游 boot.img)。
-  不要和 `handsome,openstick` 那套(旧 OpenStick 引导器/DTB)混用,否则会起不来。
+- 引导器生态要统一:UFI003 用 `thwc,ufi003` 一套,jz02 用 `thwc,jz02v10` 一套
+  (各自的 lk2nd + 各自 release 里的 boot.img)。不要和 `handsome,openstick`
+  那套(旧 OpenStick 引导器/DTB)混用,否则会起不来。
+- **首启靠 lk2nd 补内存**:两块板的 DTB 里 `memory@80000000` 的 `reg` 长度是 `0`,
+  由 lk2nd 启动时按 SMEM 填入真实大小,并补上 `/lk2nd`、`/lk2nd-hw` 节点。
+  所以若没刷对应板的 lk1st、而是让原厂 aboot 直接引导 `boot.img`,
+  内核会拿到 0 字节内存——**表现就是只亮红灯、串口完全没有输出**,
+  并不是 DTB 或内核编译坏了。
+- 出现“红灯 + 无日志”时的排查顺序:
+  1. `lsusb` / `fastboot devices`:能认到 lk2nd 说明引导器在跑,问题在内核/串口;
+     完全没设备,说明 lk1st 没运行(刷错板、刷错分区或签名被拒)。
+  2. 确认刷的是本板对应的 `emmc_appsboot-*-test-signed.mbn`(UFI003 不带 `-jz02`)。
+  3. `boot.img` 用 `fastboot flash boot` 刷(lk2nd 会自动落到 boot 分区 +512KiB 偏移),
+     用 EDL `w boot` 写错偏移同样会无任何输出。

@@ -51,7 +51,7 @@ jobs:
         run: |
           cd aboot
           ./build.sh
-          ls -l emmc_appsboot-test-signed.mbn
+          ls -l emmc_appsboot-test-signed.mbn emmc_appsboot-jz02-test-signed.mbn
 
       - name: Generate release tags
         id: version
@@ -73,6 +73,7 @@ jobs:
             rootfs/info.md
             kernel/boot-*.img
             aboot/emmc_appsboot-test-signed.mbn
+            aboot/emmc_appsboot-jz02-test-signed.mbn
           if-no-files-found: warn
 
       - name: Release ufi003
@@ -110,10 +111,12 @@ jobs:
         with:
           name: ${{ steps.version.outputs.VER }} JZ02 (no-modem, 1.2GHz, headless GPU)
           body: |
-            同上,只是 boot 的 DTB 换成 jz02v10。rootfs 与板子无关,直接用上面那份。
+            同 UFI003 那份,但 boot 的 DTB 换成 jz02v10、**引导器换成本 release 自带的
+            emmc_appsboot-jz02-test-signed.mbn**(lk1st 的 compatible 是编译期固定的,
+            用 UFI003 那份会在 jz02 上匹配不到板级节点)。rootfs 与板子无关,直接用 UFI003 release 那份。
           tag_name: ${{ steps.version.outputs.VER }}-${{ github.run_number }}-jz02
           fail_on_unmatched_files: false
           files: |
-            aboot/emmc_appsboot-test-signed.mbn
+            aboot/emmc_appsboot-jz02-test-signed.mbn
             kernel/boot-jz02-oc.img
             kernel/boot-jz02.img
