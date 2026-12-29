@@ -1,38 +1,31 @@
 #!/bin/bash
 # ==============================================================================
 #  在 chroot 内以 root 运行:UFI003 Debian rootfs 的全部定制
+#    - 只有一种形态:无基带(去 modem/GPS)+ Adreno 306 headless GPU
 #    - apt 只用阿里云源(见 overlay/etc/apt/sources.list)
 #    - 精简:不装推荐包 + 不落 doc/man/locale
-#    - VARIANT=nomodem:去 modem/GPS(删固件、不装 ModemManager/rmtfs)
-#    - VARIANT=modem  :带基带(保留固件,装 ModemManager + rmtfs + qrtr-tools)
-#    - network-manager 装上;ssh 开机就开
-#    - WiFi 默认开着(nmcli radio wifi off 关)
+#    - network-manager 装上;ssh 开机就开;WiFi 默认开着
 #    - gadget RNDIS = 静态 10.42.0.1/24(对端 10.42.0.2/24,不做 NAT)
+#    - 热点 ufi(10.42.0.1/24,DHCP,不做 NAT)
 #    - /root/usb-mode.sh 切换 USB 主从模式
 # ==============================================================================
 set -e
 export DEBIAN_FRONTEND=noninteractive
 export LANG=C LANGUAGE=C LC_ALL=C
 
-VARIANT="${VARIANT:-nomodem}"
 DIST=trixie
 LANG_TARGET=en_US.UTF-8
 PASSWORD=1234
 NAME=ufi003
 
 echo "=============================================================="
-echo "[1/8] apt update(阿里云源)  [VARIANT=${VARIANT}]"
+echo "[1/8] apt update(阿里云源)"
 echo "=============================================================="
 apt-get update
 
 echo "=============================================================="
 echo "[2/8] 精简安装核心组件"
 echo "=============================================================="
-EXTRA=""
-if [ "$VARIANT" = "modem" ]; then
-    EXTRA="modemmanager rmtfs qrtr-tools"
-fi
-# shellcheck disable=SC2086
 apt-get -y install --no-install-recommends \
     locales ca-certificates tzdata \
     network-manager wpasupplicant iw rfkill nftables net-tools \
@@ -40,14 +33,12 @@ apt-get -y install --no-install-recommends \
     zram-tools fake-hwclock systemd-timesyncd \
     iproute2 iputils-ping curl nano less usbutils rsync \
     libdrm-freedreno1 libgbm1 libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri python3 \
-    dnsmasq \
-    $EXTRA
+    dnsmasq
 
 echo "=============================================================="
-echo "[3/8] 安装项目自带 deb(固件/工具)+ 内核"
+echo "[3/8] 安装项目自带 deb(精简固件/工具)+ 内核"
 echo "=============================================================="
 apt-get -y install /tmp/*.deb
-
 
 echo "=============================================================="
 echo "[4/8] locale / 时区"
@@ -60,7 +51,7 @@ ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
 echo "Asia/Shanghai" > /etc/timezone
 
 echo "=============================================================="
-echo "[5/8] root 密码 / SSH / 主机名"
+echo "[5/8] root 密码 / SSH"
 echo "=============================================================="
 echo -e "$PASSWORD\n$PASSWORD" | passwd
 sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
@@ -69,7 +60,7 @@ sed -i 's/^#\?UseDNS.*/UseDNS no/' /etc/ssh/sshd_config
 rm -f /etc/ssh/ssh_host_*
 
 echo "=============================================================="
-echo "[6/8] zram(300%,lzo-rle)/ journal 上限 / resolv.conf"
+echo "[6/8] zram(300%,lzo-rle)/ journal 上限 / resolv.conf / dnsmasq"
 echo "=============================================================="
 sed -i 's/^#\?ALGO=.*/ALGO=lzo-rle/' /etc/default/zramswap
 sed -i 's/^#\?PERCENT=.*/PERCENT=300/' /etc/default/zramswap
@@ -82,42 +73,25 @@ systemctl disable dnsmasq.service >/dev/null 2>&1 || true
 systemctl mask dnsmasq.service >/dev/null 2>&1 || true
 
 echo "=============================================================="
-echo "[7/8] 按变体处理 modem / 服务"
+echo "[7/8] 去基带 + 服务"
 echo "=============================================================="
-if [ "$VARIANT" = "modem" ]; then
-    echo "  -> 带基带:保留 modem 固件,启用 ModemManager/rmtfs"
-    # 只屏蔽"离线自动拉热点"的诊断(不想要热点),换 SIM/基带相关全部保留
-    systemctl disable openstick-startup-diagnose.service openstick-startup-diagnose.timer >/dev/null 2>&1 || true
-    systemctl mask openstick-startup-diagnose.service openstick-startup-diagnose.timer >/dev/null 2>&1 || true
+# 无基带:删掉 modem / GPS / ISDB-T / NFC 固件,基带子系统不再有可用固件
+rm -rf /usr/lib/firmware/modem.* /usr/lib/firmware/mba.mbn \
+       /usr/lib/firmware/modem_pr /usr/lib/firmware/isdbtmm.* \
+       /usr/lib/firmware/nfc_test.bin
 
-    # diag-router:IMEI/NV 读写走 DIAG(rpmsg/hexagon 通道)
-    # 二进制是 prebuilt/diag-router(CI 里用 qemu+arm64 容器编好,已提交进仓库);build.sh 提前拷入
-    if [ -x /usr/local/bin/diag-router ]; then
-        echo "  -> diag-router 已就位(IMEI 改号可用)"
-    else
-        echo "!! 缺 /usr/local/bin/diag-router(imei.sh 只能备份/恢复)"
-    fi
-else
-    echo "  -> 无基带:删 modem/GPS 固件,屏蔽 ModemManager/sim-changer/diag-router"
-    rm -f /usr/local/bin/diag-router
-    rm -rf /usr/lib/firmware/modem.* /usr/lib/firmware/mba.mbn \
-           /usr/lib/firmware/modem_pr /usr/lib/firmware/isdbtmm.* \
-           /usr/lib/firmware/nfc_test.bin
-    for u in ModemManager.service openstick-sim-changer.service diag-router.service \
-             openstick-startup-diagnose.service openstick-startup-diagnose.timer; do
-        systemctl disable "$u" >/dev/null 2>&1 || true
-        systemctl mask "$u" >/dev/null 2>&1 || true
-    done
-fi
+# 基带相关的服务全部屏蔽(不装 modemmanager/rmtfs/qrtr-tools)
+for u in ModemManager.service openstick-sim-changer.service \
+         openstick-startup-diagnose.service openstick-startup-diagnose.timer; do
+    systemctl disable "$u" >/dev/null 2>&1 || true
+    systemctl mask "$u" >/dev/null 2>&1 || true
+done
 
-# 该开的服务:ssh / NetworkManager / zram / gadget 与首次扩容
+# 该开的服务:ssh / NetworkManager / zram / gadget / 首次扩容
 systemctl enable ssh.service NetworkManager.service zramswap.service 2>/dev/null || true
 systemctl enable openstick-gc-startup.service usb-mode-apply.service openstick-button-monitor.service \
                  openstick-expanddisk-startup.service \
                  regenerate-ssh-host-keys.service 2>/dev/null || true
-if [ "$VARIANT" = "modem" ]; then
-    systemctl enable ModemManager.service rmtfs.service diag-router.service 2>/dev/null || true
-fi
 
 # systemctl enable 在 chroot 里偶尔会静默失败,这里补 symlink 兜底
 ensure_enabled() {
@@ -137,11 +111,7 @@ ensure_enabled regenerate-ssh-host-keys.service multi-user.target
 ensure_enabled openstick-expanddisk-startup.service multi-user.target
 ensure_enabled openstick-gc-startup.service default.target
 ensure_enabled openstick-button-monitor.service default.target
-if [ "$VARIANT" = "modem" ]; then
-    ensure_enabled ModemManager.service multi-user.target
-    ensure_enabled rmtfs.service multi-user.target
-    ensure_enabled diag-router.service multi-user.target
-fi
+ensure_enabled usb-mode-apply.service multi-user.target
 
 echo "=============================================================="
 echo "[8/8] 清理 + 生成校验报告"
@@ -162,8 +132,6 @@ find /usr/lib/python3.* -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/
 
 set +e
 {
-    echo "== 变体 =="
-    echo "$VARIANT"
     echo "== Debian 版本 =="
     cat /etc/debian_version
     grep -E '^(PRETTY_NAME|VERSION_CODENAME)' /etc/os-release
@@ -190,25 +158,22 @@ set +e
     echo "== 内核文件 =="
     ls -1 /boot 2>/dev/null
     echo
-    if [ "$VARIANT" = "nomodem" ]; then
-        echo "== modem 相关残留(应为空) =="
-        ls -1 /usr/lib/firmware 2>/dev/null | grep -iE '^modem|^mba|isdbtmm|nfc_test' || echo "(已清空)"
-    else
-        echo "== modem 固件(应保留) =="
-        echo "modem/mba 文件数: $(ls -1 /usr/lib/firmware 2>/dev/null | grep -icE '^modem|^mba')"
-    fi
+    echo "== modem 相关残留(应为空) =="
+    ls -1 /usr/lib/firmware 2>/dev/null | grep -iE '^modem|^mba|isdbtmm|nfc_test' || echo "(已清空)"
     echo
     echo "== WiFi 固件(应保留) =="
     ls -1 /usr/lib/firmware 2>/dev/null | grep -iE '^wcnss' || echo "(缺失!)"
     ls -1 /usr/lib/firmware/wlan/prima/ 2>/dev/null || true
     echo
-    echo "== NetworkManager 连接配置 =="
+    echo "== 热点 / RNDIS 连接配置 =="
     ls -l /etc/NetworkManager/system-connections/ 2>/dev/null
+    echo "-- 热点 --"
+    grep -E '^(ssid|method|addresses|never-default)' /etc/NetworkManager/system-connections/ufi-hotspot.nmconnection 2>/dev/null
     echo
-    echo "== DIAG / IMEI 工具(modem 变体)=="
-    ls -l /usr/local/bin/diag-router /usr/local/bin/rpmsgexport 2>/dev/null || echo "(无)"
-    ls -1 /usr/local/share/diag-tools/ 2>/dev/null || true
-    ls -l /lib/udev/rules.d/50-rpmsg.rules 2>/dev/null || true
+    echo "== GPU 用户态库 =="
+    ls -l /usr/lib/aarch64-linux-gnu/libEGL.so.1 /usr/lib/aarch64-linux-gnu/libgbm.so.1 2>/dev/null || echo "(缺)"
+    ls -1 /usr/lib/aarch64-linux-gnu/dri/msm_dri.so 2>/dev/null || echo "(缺 msm_dri.so)"
+    cat /etc/modules-load.d/gpu.conf 2>/dev/null
     echo
     echo "== /root =="
     ls -l /root/ 2>/dev/null
@@ -226,16 +191,11 @@ rm -f /tmp/*.deb
 
 vmlinuz_name=$(basename /boot/vmlinuz-*)
 BOARD_NAME="${BOARD:-ufi003}"
-if [ "$VARIANT" = "modem" ]; then
-    KDESC="boot-$BOARD_NAME.img(带基带,原频)/ boot-$BOARD_NAME-oc.img(带基带 + 1.2GHz + Adreno headless GPU)"
-else
-    KDESC="boot-no-modem-oc.img(去 modem/GPS + 超频 1.2GHz)"
-fi
 cat <<EOF > /tmp/info.md
-- 板子: ${BOARD:-ufi003}
-- 变体: $VARIANT
+- 板子: $BOARD_NAME
+- 变体: 无基带(去 modem/GPS)
 - 发行版: Debian $(cat /etc/debian_version) (trixie) arm64,已精简
-- 内核版本: ${vmlinuz_name#*-}   ($KDESC)
+- 内核版本: ${vmlinuz_name#*-}   (boot-$BOARD_NAME-oc.img = 无基带 + 1.2GHz + Adreno headless GPU)
 - 默认用户名: root
 - 默认密码: $PASSWORD
 - RNDIS 地址: 静态 10.42.0.1/24(gadget 模式;对端设 10.42.0.2/24,不做 NAT)
@@ -243,9 +203,9 @@ cat <<EOF > /tmp/info.md
 - 热点: nmtui 里选 ufi-hotspot,或 /root/usb-mode.sh hotspot on|off
         SSID ufi / WPA2 / 10.42.0.1/24 / DHCP 10.42.0.10-100 / 不做 NAT
 - USB 主从切换: /root/usb-mode.sh host | gadget | status
-- IMEI: /root/imei.sh status|get|set|backup(改号走 DIAG,详见脚本头注释)
+- GPU: /dev/dri/renderD128(Adreno 306,OpenGL ES 3.0),测试 python3 /root/gpu-test/test_adreno_3d.py
 - apt 源: 仅阿里云
-- /tmp 在 eMMC 上(非内存盘);ext4 未设 commit= 参数(跟随酷安包默认)
+- /tmp 在 eMMC 上(非内存盘)
 EOF
 
-echo "==> chroot 定制完成(VARIANT=$VARIANT)"
+echo "==> chroot 定制完成"

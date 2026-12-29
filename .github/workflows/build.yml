@@ -1,6 +1,7 @@
 name: Build debian
 
-# 只做两块板子:UFI003 与 JZ02(带基带 + 1.2GHz + Adreno 306 headless GPU)
+# 只做两块板子的【无基带】固件:UFI003 与 JZ02
+#   1.2GHz 超频 + Adreno 306 headless GPU + ufi 热点 + USB 主从切换
 on:
   push:
     branches: [ master, main ]
@@ -11,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build UFI003 / JZ02 firmware (modem + 1.2GHz + headless GPU)
+    name: Build UFI003 / JZ02 firmware (no-modem + 1.2GHz + headless GPU)
     runs-on: ubuntu-24.04
     steps:
       - name: Prepare
@@ -30,28 +31,20 @@ jobs:
       - name: Prepare repository
         run: git config --global --add safe.directory "$(pwd)"
 
-      - name: Build boot images (两块板 × 两种变体,先跑以便快速失败)
+      - name: Build boot images (两块板,无基带,先跑以便快速失败)
         run: |
           for b in "ufi003 msm8916-thwc-ufi003" "jz02 msm8916-thwc-jz02v10"; do
             set -- $b
-            BOARD=$1 DTB_NAME=$2 NOMODEM=0 bash .github/build-oc-modem.sh
-            BOARD=$1 DTB_NAME=$2 NOMODEM=1 bash .github/build-oc-modem.sh
+            BOARD=$1 DTB_NAME=$2 bash .github/build-boot.sh
           done
           ls -lh kernel/boot-*.img
 
-      - name: Build rootfs (modem)
+      - name: Build rootfs
         run: |
           cd rootfs
-          sudo VARIANT=modem BOARD=ufi003 ./build.sh
+          sudo BOARD=ufi003 ./build.sh
           sudo xz -T0 rootfs.img
-          ls -lh rootfs.img.xz verify-modem.txt
-
-      - name: Build rootfs (nomodem)
-        run: |
-          cd rootfs
-          sudo VARIANT=nomodem BOARD=ufi003 ./build.sh
-          sudo xz -T0 rootfs-nomodem.img
-          ls -lh rootfs-nomodem.img.xz verify-nomodem.txt
+          ls -lh rootfs.img.xz verify.txt
 
       - name: Build bootloader (lk2nd)
         continue-on-error: true
@@ -75,9 +68,9 @@ jobs:
         with:
           name: ufi003-${{ github.run_number }}
           path: |
-            rootfs/rootfs*.img.xz
-            rootfs/verify-*.txt
-            rootfs/info-*.md
+            rootfs/rootfs.img.xz
+            rootfs/verify.txt
+            rootfs/info.md
             kernel/boot-*.img
             aboot/emmc_appsboot-test-signed.mbn
           if-no-files-found: warn
@@ -85,35 +78,29 @@ jobs:
       - name: Release ufi003
         uses: softprops/action-gh-release@v2
         with:
-          name: ${{ steps.version.outputs.VER }} UFI003 (modem + nomodem, 1.2GHz, headless GPU)
+          name: ${{ steps.version.outputs.VER }} UFI003 (no-modem, 1.2GHz, headless GPU)
           body: |
-            两块板 jz02 的 boot 在对应 release。rootfs 与板子无关(modem / nomodem 各一份)。
+            UFI003 无基带固件:modem/GPS 全去,1.2GHz 超频,Adreno 306 headless GPU,
+            ufi 热点,nmtui 可开关。jz02 的 boot 在另一个 release,rootfs 通用。
           tag_name: ${{ steps.version.outputs.VER }}-${{ github.run_number }}-ufi003
           fail_on_unmatched_files: false
           files: |
             aboot/emmc_appsboot-test-signed.mbn
             kernel/boot-ufi003-oc.img
             kernel/boot-ufi003.img
-            kernel/boot-ufi003-nomodem-oc.img
-            kernel/boot-ufi003-nomodem.img
             rootfs/rootfs.img.xz
-            rootfs/rootfs-nomodem.img.xz
-            rootfs/verify-modem.txt
-            rootfs/verify-nomodem.txt
-            rootfs/info-modem.md
-            rootfs/info-nomodem.md
+            rootfs/verify.txt
+            rootfs/info.md
 
       - name: Release jz02
         uses: softprops/action-gh-release@v2
         with:
-          name: ${{ steps.version.outputs.VER }} JZ02 (modem + nomodem, 1.2GHz, headless GPU)
+          name: ${{ steps.version.outputs.VER }} JZ02 (no-modem, 1.2GHz, headless GPU)
           body: |
-            同上,只是 boot 的 DTB 换成 jz02v10。rootfs 与板子无关,可直接用上面那份。
+            同上,只是 boot 的 DTB 换成 jz02v10。rootfs 与板子无关,直接用上面那份。
           tag_name: ${{ steps.version.outputs.VER }}-${{ github.run_number }}-jz02
           fail_on_unmatched_files: false
           files: |
             aboot/emmc_appsboot-test-signed.mbn
             kernel/boot-jz02-oc.img
             kernel/boot-jz02.img
-            kernel/boot-jz02-nomodem-oc.img
-            kernel/boot-jz02-nomodem.img

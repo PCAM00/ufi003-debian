@@ -57,13 +57,14 @@ apt 源      仅阿里云 (mirrors.aliyun.com)
   (文件权限必须是 600,否则 NetworkManager 会忽略它)
 
 --------------------------------------------------------------------------------
-4. 已去掉的东西(不插卡,所以 modem / GPS 全砍了)
+4. 已去掉的东西(无基带固件,modem / GPS 全砍了)
 --------------------------------------------------------------------------------
-  - 内核用 boot-no-modem-oc.img:modem 子系统(GPS 也在 modem 里)不加载
+  - boot 的 DTB 里删掉了 mpss 保留内存区:modem 子系统(GPS 也在 modem 里)不加载
   - rootfs 里删掉了 modem.* / mba.mbn / modem_pr / isdbtmm / nfc_test 等固件
   - 没装 modemmanager / rmtfs / qrtr-tools
   - 屏蔽了 openstick-sim-changer.service(换 SIM 用)和
     openstick-startup-diagnose.timer(它会在离线时自动拉起 WiFi 热点,这个不要了)
+  - 没有 IMEI / DIAG 工具链(无基带用不上)
 
   无线(wcnss + wlan/prima)固件保留,所以 WiFi 随时能用。
 

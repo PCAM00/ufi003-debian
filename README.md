@@ -12,7 +12,7 @@
 (release `kernel-ch343-1`,含 CH343 USB 串口驱动,见下方)。
 
 改过的部分见 `overlay/`(配置与脚本)、`rootfs/chroot.sh`(装包与定制)、
-`deb-pkgs/repack-nomodem.sh`(精简官方 deb)。
+`deb-pkgs/repack.sh`(精简官方 deb)。
 
 ## 本分支的定制内容
 
@@ -21,7 +21,7 @@
 | 发行版 | Debian **13 (trixie)** arm64 |
 | 超频 | 每块板子单独出 boot:`boot-<board>-oc.img` 把 DTB 加上 3 档 OPP(1094.4/1152/1209.6MHz)→ **1.2GHz** |
 | **GPU** | 内核开 `CONFIG_DRM_MSM=m` + headless 补丁,DTB 里 `&gpu` 开启 → `/dev/dri/renderD128`(Adreno 306,OpenGL ES 3.0) |
-| modem / GPS | **两种变体**:no-modem = 去掉(no-modem 内核 + 删固件 + 不装 modemmanager/rmtfs/qrtr-tools + 屏蔽相关服务);modem = 带基带(完整固件 + ModemManager + rmtfs + qrtr-tools)。两版都屏蔽 `openstick-startup-diagnose`(离线自动拉热点,不要) |
+| modem / GPS | **全部去掉**(无基带):boot 的 DTB 删掉 `mpss` 保留内存区,rootfs 删掉 modem/GPS/ISDB-T/NFC 固件,不装 modemmanager/rmtfs/qrtr-tools,屏蔽 ModemManager / sim-changer / startup-diagnose |
 | apt 源 | **仅阿里云**(`mirrors.aliyun.com`) |
 | USB Gadget | `rndis` + `ffs(adb)`;RNDIS = 静态 **10.42.0.1/24**(对端设 10.42.0.2/24,不做 NAT) |
 | 网络管理 | **NetworkManager**(配 nmtui);host 模式插 RTL8153 自动 DHCP 上网 |
@@ -38,16 +38,16 @@
 
 | release | boot 镜像 | rootfs | 说明 |
 | --- | --- | --- | --- |
-| `…-ufi003` | `boot-ufi003-oc.img`(1.2GHz)/ `boot-ufi003.img`(原频兜底) | `rootfs.img.xz` | UFI003,带基带 |
-| `…-jz02` | `boot-jz02-oc.img`(1.2GHz)/ `boot-jz02.img`(原频兜底) | `rootfs-jz02.img.xz` | jz02-v10,带基带 |
+| `…-ufi003` | `boot-ufi003-oc.img`(1.2GHz)/ `boot-ufi003.img`(原频兜底) | `rootfs.img.xz` | UFI003,无基带 |
+| `…-jz02` | `boot-jz02-oc.img`(1.2GHz)/ `boot-jz02.img`(原频兜底) | 同上(通用) | jz02-v10,无基带 |
 
-两块都是 **modem(带基带)** 变体:保留完整基带固件 + ModemManager + rmtfs + qrtr-tools,
-带 `/root/imei.sh` 与 `/root/nasdump.py(信令抓取)`。
+两块都只有 **无基带** 一种形态:rootfs 完全一致,boot 只是 DTB 不同。
 
-boot 镜像由 `.github/build-oc-modem.sh` 按板子生成:DTB 从内核 deb 里取,
-加 3 档 OPP 后与内核 release 的 Image.gz/ramdisk 重新拼装(纯 Python 打包,带 SHA1 id)。
+boot 镜像由 `.github/build-boot.sh` 按板子生成:DTB 从内核 deb 里取,先删掉 `mpss`
+保留内存区(不加载基带),再加 3 档 OPP,最后与内核 release 的 Image.gz/ramdisk
+重新拼装(纯 Python 打包,带 SHA1 id)。
 
-每个 release 附件:`emmc_appsboot-test-signed.mbn`(lk2nd,best-effort)、`verify-<board>.txt`、`info-<board>.md`。
+每个 release 附件:`emmc_appsboot-test-signed.mbn`(lk2nd,best-effort)、`verify.txt`、`info.md`。
 
 ## Adreno 306 headless GPU
 
@@ -80,21 +80,6 @@ python3 /root/gpu-test/benchmark_gpu.py
   开:`nmtui` 里选 `ufi-hotspot`,或 `/root/usb-mode.sh hotspot on`;关:`hotspot off`。
   开热点时会自动断开 WiFi 客户端连接(同一颗射频不能既是 STA 又是 AP),
   并临时让 RNDIS 让位(两者都是 10.42.0.1/24)。
-
-## IMEI(modem 变体)
-
-带基带固件里带 `/root/imei.sh`:
-
-```sh
-/root/imei.sh status          # 基带/DIAG 通道是否就绪
-/root/imei.sh get             # 读 IMEI(mmcli,失败则走 DIAG NV550)
-/root/imei.sh set <15位IMEI> --yes   # 改号(先备份 -> SPC 解锁 -> 写 NV550 -> 复核)
-/root/imei.sh backup          # 备份 modemst1/modemst2 到 /root/imei-backup
-```
-
-改号链路:modem → rpmsg(`hexagon`)→ `diag-router`(prebuilt,glibc aarch64)→ `/usr/local/share/diag-tools/diag-nv.py`。
-需要 modem 已加载;modem 重启后 `systemctl restart diag-router`。
-⚠️ 改 IMEI 在多数地区受监管,请只对自己的设备、自担风险;先 backup 再动手。
 
 ## USB 主 / 从模式切换
 
@@ -132,7 +117,7 @@ python3 /root/gpu-test/benchmark_gpu.py
 
 - rootfs 的 `/etc/fstab` 用 `PARTUUID=a7ab80e8-e9d1-e8cd-f157-93f69b1d141e`
   (与上游一致)。若你的设备分区 PARTUUID 不同,需要改这一行,否则起不来。
-- 没插卡,所以 modem 相关功能(4G 上网、短信、GPS)全部不可用,这是设计如此。
+- 固件是**无基带**版本:4G 上网、短信、GPS 全部不可用(设计如此),只用 USB/有线/WiFi。
 - `openstick-expanddisk-startup.service` 会在首次启动时把 rootfs 扩到整块 eMMC。
 - 引导器生态要统一:本包是 `thwc,ufi003` 一套(lk2nd + 上游 boot.img)。
   不要和 `handsome,openstick` 那套(旧 OpenStick 引导器/DTB)混用,否则会起不来。

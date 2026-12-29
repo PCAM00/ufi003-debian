@@ -1,13 +1,15 @@
 #!/bin/bash
 # ==============================================================================
-#  按板子生成「带基带」boot 镜像(已带 headless GPU 内核)
+#  按板子生成 boot 镜像(无基带 / 已带 headless GPU 内核)
 #    - Image.gz + ramdisk + cmdline:从内核 release 的 boot.img 里取
-#    - DTB:从内核 deb 里按板子取,另生成一份加 3 档 1.2GHz OPP 的
+#    - DTB:从内核 deb 里按板子取,删掉 mpss 保留内存区(不再加载基带),
+#           再另生成一份加 3 档 1.2GHz OPP 的
 #    - 纯 Python 重打包(不依赖 mkbootimg;id 字段按上游算法)
 #  用法:
-#    BOARD=ufi003 DTB_NAME=msm8916-thwc-ufi003  bash .github/build-oc-modem.sh
-#    BOARD=jz02   DTB_NAME=msm8916-thwc-jz02v10 bash .github/build-oc-modem.sh
+#    BOARD=ufi003 DTB_NAME=msm8916-thwc-ufi003  bash .github/build-boot.sh
+#    BOARD=jz02   DTB_NAME=msm8916-thwc-jz02v10 bash .github/build-boot.sh
 #  产物: kernel/boot-<board>.img(原频)+ kernel/boot-<board>-oc.img(1.2GHz)
+#  两个都是无基带版本。
 # ==============================================================================
 set -e
 set -o pipefail
@@ -16,7 +18,6 @@ KERNEL_TAG="${KERNEL_TAG:-kernel-ch343-1}"
 BASE="${KERNEL_BASE:-https://github.com/PCAM00/ufi003-kernel/releases/download/${KERNEL_TAG}}"
 BOARD="${BOARD:-ufi003}"
 DTB_NAME="${DTB_NAME:-msm8916-thwc-ufi003}"
-NOMODEM="${NOMODEM:-0}"      # 1 = 去掉基带:删掉 DTB 里的 mpss 保留内存区
 DL="${DL_PREFIX:-}"
 
 cd "$(dirname "$0")/.."
@@ -57,11 +58,10 @@ with lzma.open(io.BytesIO(d[i+60:i+60+sz])) as x:
             raise SystemExit('deb 里没找到 ' + dtb + '.dtb')
 PY
 
-echo "==> [3/4] 生成 1.2GHz DTB 并重打包两个 boot"
+echo "==> [3/4] 去基带 + 生成 1.2GHz DTB,重打包两个 boot"
 dtc -I dtb -O dts board.dtb -o board.dts
-NOMODEM="$NOMODEM" python3 - <<'PY'
-import os, re
-nomodem = os.environ.get('NOMODEM', '0') == '1'
+python3 - <<'PY'
+import re
 src = open('board.dts', encoding='utf-8').read()
 
 def drop_node(text, name):
@@ -76,23 +76,22 @@ def drop_node(text, name):
         elif text[j] == '}':
             depth -= 1
             if depth == 0:
-                # 连同前面的空白和后面的分号一起删
                 end = j + 1
                 if end < len(text) and text[end] == ';': end += 1
                 while end < len(text) and text[end] == '\n': end += 1
                 return text[:m.start()] + '\n' + text[end:], True
     return text, False
 
-if nomodem:
-    # 去基带的关键:删掉 mpss 保留内存区(modem remoteproc 会 probe 失败)
-    for node in ('mpss@86800000', 'mpss@0'):
-        src, ok = drop_node(src, node)
-        print(f'  去基带: {"已删除 " + node if ok else node + " 不存在"}')
+# 去基带的关键:删掉 mpss 保留内存区(modem remoteproc 会 probe 失败)
+for node in ('mpss@86800000', 'mpss@0'):
+    src, ok = drop_node(src, node)
+    print(f'  去基带: {"已删除 " + node if ok else node + " 不存在"}')
+assert 'mpss@86800000' not in src and '\tmpss@0 {' not in src, 'mpss 没删干净'
 
-# 原频版 DTB 用"删过 mpss(如需要)、不加 OPP"的文本
+# 原频版 DTB = 删过 mpss、不加 OPP
 open('base.dts', 'w', encoding='utf-8').write(src)
 
-# OC 版:再加 3 档 OPP(幂等)
+# OC 版 = 再加 3 档 OPP(幂等)
 oc_src = src
 if 'opp-1209600000' in oc_src:
     print('DTB 里已有 1.2GHz OPP,跳过插入')
@@ -147,23 +146,20 @@ def pack(dtb_bytes, out):
     return o
 
 stock = pack(open('base.dtb', 'rb').read(),     'boot-stock.img')
-oc    = pack(open('board-oc.dtb', 'rb').read(), 'boot-oc-modem.img')
+oc    = pack(open('board-oc.dtb', 'rb').read(), 'boot-oc.img')
 assert oc != stock, 'oc 与原频镜像内容相同,OPP 没生效'
 # 按内容校验(不能按大小:去基带删节点会抵消加 OPP 带来的增长)
 OPP_MARK = bytes.fromhex('48190800')      # 1209600000 的低 4 字节
-assert OPP_MARK in oc,    'oc 镜像里没有 1.2GHz OPP'
+MPSS = b'mpss@86800000'
+assert OPP_MARK in oc,        'oc 镜像里没有 1.2GHz OPP'
 assert OPP_MARK not in stock, '原频镜像里不该有 1.2GHz OPP'
-if os.environ.get('NOMODEM', '0') == '1':
-    MPSS = b'mpss@86800000'
-    assert MPSS not in oc and MPSS not in stock, '去基带失败:镜像里仍能看到 mpss 保留内存区'
-    print('去基带校验:两份镜像都没有 mpss 内存区 OK')
-print('结构校验通过')
+assert MPSS not in oc and MPSS not in stock, '去基带失败:镜像里仍能看到 mpss 保留内存区'
+print('结构校验通过(无基带 + OPP 标记均已确认)')
 PY
 
 echo "==> [4/4] 拷出"
-SUF="$BOARD"; [ "$NOMODEM" = "1" ] && SUF="$BOARD-nomodem"
-cp boot-oc-modem.img "$OUT/boot-$SUF-oc.img"
-cp boot-stock.img    "$OUT/boot-$SUF.img"
-ls -l "$OUT"/boot-"$SUF"*.img
-md5sum "$OUT"/boot-"$SUF"*.img
-echo "==> 完成: BOARD=$BOARD NOMODEM=$NOMODEM"
+cp boot-oc.img   "$OUT/boot-$BOARD-oc.img"
+cp boot-stock.img "$OUT/boot-$BOARD.img"
+ls -l "$OUT"/boot-"$BOARD"*.img
+md5sum "$OUT"/boot-"$BOARD"*.img
+echo "==> 完成: BOARD=$BOARD(无基带)"

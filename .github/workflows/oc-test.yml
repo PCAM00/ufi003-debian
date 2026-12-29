@@ -1,7 +1,7 @@
 name: OC boot img test
 
-# 临时排查用:只跑 build-oc-modem.sh,不构建 rootfs。
-# 手动触发(Actions 页面 Run workflow,或 workflow_dispatch API),跑完 1-2 分钟,日志很小可完整查看。
+# 临时排查用:只跑 build-boot.sh,不构建 rootfs。
+# 手动触发(Actions 页面 Run workflow,或 workflow_dispatch API),跑完 1-2 分钟。
 on:
   workflow_dispatch:
 
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   oc:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: 环境
@@ -18,20 +18,20 @@ jobs:
           sudo apt-get -y update
           sudo apt-get -y install device-tree-compiler wget
           dtc --version
-          bash --version | head -1
           python3 --version
-      - name: 跑 build-oc-modem.sh(带 trace)
+      - name: 跑 build-boot.sh(ufi003 + jz02)
         run: |
           set -o pipefail
-          bash -x .github/build-oc-modem.sh 2>&1 | tail -120
+          BOARD=ufi003 DTB_NAME=msm8916-thwc-ufi003 bash .github/build-boot.sh
+          BOARD=jz02   DTB_NAME=msm8916-thwc-jz02v10 bash .github/build-boot.sh
       - name: 产物信息
         if: always()
         run: |
           ls -l kernel/ 2>/dev/null || true
-          [ -f kernel/boot-oc-modem.img ] && md5sum kernel/boot-oc-modem.img || echo "!! boot-oc-modem.img 没有生成"
+          md5sum kernel/boot-*.img 2>/dev/null || echo "!! 没有生成 boot"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: boot-oc-modem
-          path: kernel/boot-oc-modem.img
+          name: boot-imgs
+          path: kernel/boot-*.img
           if-no-files-found: warn
