@@ -152,7 +152,10 @@ echo "=============================================================="
 SIZE=$(( $(du -ms "${WORK}" | cut -f1) + 100 ))
 echo "    ${WORK} $(du -ms "${WORK}" | cut -f1)MB -> 镜像 ${SIZE}MB"
 dd if=/dev/zero of=debian-ufi003.img bs=1M count="$SIZE"
-mkfs.ext4 -q -L rootfs -U "$UUID" debian-ufi003.img
+# -m 0:不保留 root 专用块。默认 5% 在 4GB eMMC 上白占约 180MB,
+# 本机只有 root 用,留着没意义。
+# -O ^metadata_csum_seed 之外不动的部分保持上游一致。
+mkfs.ext4 -q -m 0 -L rootfs -U "$UUID" debian-ufi003.img
 mkdir -p build
 mount debian-ufi003.img build
 rsync -aH "${WORK}/" build/

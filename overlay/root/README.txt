@@ -4,7 +4,7 @@
 
 硬件        UFI003_MB_V02 / 512MB RAM / 4GB eMMC
 系统        Debian 13 (trixie) arm64,已精简
-内核        6.12.49-msm8916  boot-no-modem-oc.img  ← 去 modem + 超频至 1.2GHz
+内核        6.12.94-msm8916  boot-<board>-oc.img  ← 超频至 1.2GHz + Adreno 306 headless
 apt 源      仅阿里云 (mirrors.aliyun.com)
 
 --------------------------------------------------------------------------------
@@ -41,7 +41,17 @@ apt 源      仅阿里云 (mirrors.aliyun.com)
       nmcli radio wifi off                     # 不想用就把射频关掉(状态会保存)
       nmcli radio wifi on                      # 再打开
       nmcli device wifi connect <SSID> password <密码>
-  不预置任何热点/AP 配置。
+  
+热点(调试用,已预置好):
+    nmtui                                  # Activate a connection -> ufi-hotspot
+    /root/usb-mode.sh hotspot on           # 等价的一条命令
+    /root/usb-mode.sh hotspot off          # 关掉
+
+    SSID ufi / 密码 12345678 / 本机 10.42.0.1/24
+    客户端由 dnsmasq 发 10.42.0.10-100 的地址,不发默认网关 —— 也就是不做 NAT,
+    只能用来访问这台机器本身(调试/传文件),不能拿它当上网出口。
+    同一颗射频不能既是 STA 又是 AP:开热点会自动断开当前的 WiFi 客户端连接;
+    热点与 RNDIS 同网段(10.42.0.1/24),所以开热点期间 RNDIS 会临时让位,关了自动恢复。
 
   RNDIS 配置在 /etc/NetworkManager/system-connections/rndis-usb0.nmconnection
   (文件权限必须是 600,否则 NetworkManager 会忽略它)
@@ -64,6 +74,7 @@ apt 源      仅阿里云 (mirrors.aliyun.com)
   - 不落 doc/man/info/locale(/etc/dpkg/dpkg.cfg.d/01-nodoc)
   - /tmp 在 eMMC 上(不做内存盘,免得小内存机器把 /tmp 写爆)
   - 常用工具:net-tools(ifconfig)/ curl / nano / less / usbutils / rsync
+  - ext4 不预留 5% 给 root(mkfs -m 0),4GB eMMC 上多出约 180MB 可用空间
   - zram 交换 = 内存的 300%,lzo-rle(小内存机器很有用)
   - systemd journal 上限 32M,不会无限写 eMMC
     (/etc/systemd/journald.conf.d/10-size.conf)

@@ -1,0 +1,26 @@
+#!/bin/sh
+# ufi-hotspot(AP)起来时拉起只发 DHCP 的 dnsmasq;关掉时一起停
+# 注意:热点与 RNDIS 用同一网段(10.42.0.1/24),所以热点期间让 RNDIS 让位
+[ "${CONNECTION_ID:-}" = "ufi-hotspot" ] || exit 0
+IFACE="$1"
+ACTION="$2"
+
+case "$ACTION" in
+  up)
+    if nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx 'rndis-usb0'; then
+      : > /run/ufi-hotspot.rndis-paused
+      nmcli connection down rndis-usb0 >/dev/null 2>&1 || true
+    fi
+    systemctl start "hotspot-dhcp@${IFACE}.service" || logger -t ufi-hotspot "启动 hotspot-dhcp@${IFACE} 失败"
+    logger -t ufi-hotspot "hotspot up on ${IFACE} (10.42.0.1/24, DHCP only)"
+    ;;
+  down)
+    systemctl stop "hotspot-dhcp@${IFACE}.service" >/dev/null 2>&1 || true
+    if [ -e /run/ufi-hotspot.rndis-paused ]; then
+      rm -f /run/ufi-hotspot.rndis-paused
+      nmcli connection up rndis-usb0 >/dev/null 2>&1 || true
+    fi
+    logger -t ufi-hotspot "hotspot down on ${IFACE}"
+    ;;
+esac
+exit 0

@@ -1,0 +1,31 @@
+# 热点(AP):nmtui -> Activate a connection -> ufi-hotspot
+#   或 /root/usb-mode.sh hotspot on|off
+# SSID ufi / WPA2 / 10.42.0.1/24 / 自带 DHCP(10.42.0.10-100)/ 不做 NAT
+[connection]
+id=ufi-hotspot
+uuid=3f7c1a52-8d4e-4b61-9c02-5e8a7d1b4c93
+type=wifi
+autoconnect=false
+autoconnect-priority=-10
+
+[wifi]
+mode=ap
+band=bg
+channel=6
+ssid=ufi
+
+[wifi-security]
+key-mgmt=wpa-psk
+proto=rsn
+pairwise=ccmp
+group=ccmp
+psk=12345678
+
+[ipv4]
+method=manual
+addresses=10.42.0.1/24
+never-default=true
+may-fail=false
+
+[ipv6]
+method=disabled

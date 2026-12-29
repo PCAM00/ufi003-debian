@@ -1,0 +1,9 @@
+[Unit]
+Description=DHCP-only server for WiFi hotspot on %i (no NAT)
+After=NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/dnsmasq -k --conf-file=/etc/dnsmasq.d/hotspot.conf --interface=%i --bind-dynamic --pid-file=/run/dnsmasq-hotspot-%i.pid
+Restart=on-failure
+RestartSec=2

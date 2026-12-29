@@ -7,6 +7,8 @@
 #  /root/usb-mode.sh status          看当前模式 / 网卡 / 地址
 #  /root/usb-mode.sh persist host|gadget|off  记住开机时用哪种模式(默认 off=不干预)
 #  /root/usb-mode.sh wifi on|off     开/关 WiFi 射频(关:不自动连,重启保持)
+#  /root/usb-mode.sh hotspot on|off  开/关热点(SSID ufi / 10.42.0.1/24 / 只发 DHCP / 不做 NAT)
+#                                   也可以用 nmtui -> Activate a connection -> ufi-hotspot
 #
 #  默认「延迟 + 脱离会话」执行:命令立刻返回,3 秒后由 systemd 独立完成切换,
 #  所以即使你现在是通过 USB(RNDIS/SSH 或 adb shell)连进来的,USB 断了也不会
@@ -34,7 +36,18 @@ cur_role() { cat "$ROLE_FILE" 2>/dev/null || echo "?"; }
 udc_state() { cat "$UDC_DIR/state" 2>/dev/null || echo "?"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-usage() { sed -n '4,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+usage() {
+    cat <<'EOT'
+ usb-mode.sh host       U 口当主机(插 RTL8153 网口转 USB,本机通过它上网)
+ usb-mode.sh gadget     U 口当设备(RNDIS 10.42.0.1/24 + adb)
+ usb-mode.sh status     看当前模式 / 网卡 / 地址 / 持久设置
+ usb-mode.sh persist host|gadget|off   记住开机用哪种 USB 模式
+ usb-mode.sh wifi on|off|status        开/关 WiFi 射频
+ usb-mode.sh hotspot on|off|status     开/关热点(SSID ufi,10.42.0.1/24,DHCP,不做 NAT)
+ 通用:--delay N 延迟 N 秒执行(默认 3);--now 立即执行
+EOT
+    exit 0
+}
 
 show_brief() {
     echo "--- USB role : $(cur_role) (udc: $(udc_state)) ---"
@@ -151,11 +164,47 @@ cmd_wifi() {
     esac
 }
 
+cmd_hotspot() {
+    need_root
+    local ap=ufi-hotspot
+    case "${1:-}" in
+        on)
+            nmcli radio wifi on >/dev/null 2>&1 || true
+            # 同一颗射频不能既当 STA 又当 AP:先把当前的 WiFi 客户端连接断开
+            for c in $(nmcli -t -f NAME,TYPE connection show --active 2>/dev/null \
+                       | awk -F: '$2=="802-11-wireless"{print $1}'); do
+                [ "$c" = "$ap" ] && continue
+                echo "==> 先断开 WiFi 客户端连接: $c"
+                nmcli connection down "$c" >/dev/null 2>&1 || true
+            done
+            nmcli connection up "$ap" || die "热点启动失败(看 journalctl -u NetworkManager -n 50)"
+            sleep 2
+            echo "==> 热点已开:ssid=ufi  addr=$(ip -4 -br addr show | awk '/10\.42\.0\.1/{print $3; exit}')"
+            echo "    客户端连 ufi 后拿 10.42.0.10-100 的地址(不提供默认网关)"
+            ;;
+        off)
+            nmcli connection down "$ap" >/dev/null 2>&1 || true
+            echo "==> 热点已关"
+            ;;
+        status|"")
+            if nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx "$ap"; then
+                dev=$(nmcli -t -f DEVICE,CONNECTION device status 2>/dev/null                       | awk -F: -v a="$ap" '$2==a{print $1; exit}')
+                echo "热点: 开  (接口 ${dev:-?})"
+                ip -4 -br addr show "$dev" 2>/dev/null | sed 's/^/    /'
+            else
+                echo "热点: 关"
+            fi
+            ;;
+        *) echo "用法: $0 hotspot on|off|status"; exit 1 ;;
+    esac
+}
+
 cmd_status() {
     echo "USB role  : $(cur_role)   (udc: $(udc_state))"
     echo "gadget 服务: $(systemctl is-active "$GC_SVC" 2>/dev/null)"
     echo "WiFi 射频 : $(nmcli -t -f WIFI general status 2>/dev/null || echo '?')"
     echo "开机持久模式: $(cat "$STATE_FILE" 2>/dev/null || echo '未设置(用固件默认)')"
+    echo "热点(ufi)  : $(nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx ufi-hotspot && echo 开 || echo 关)"
     echo "待执行的切换: $(systemctl is-active usb-mode-switch 2>/dev/null || echo '无')"
     show_brief
 }
@@ -166,6 +215,7 @@ case "${1:-}" in
     persist) shift; cmd_persist "$@" ;;
     apply)  cmd_apply ;;
     wifi)   shift; cmd_wifi "$@" ;;
+    hotspot) shift; cmd_hotspot "$@" ;;
     status) cmd_status ;;
     -h|--help|help|"") usage ;;
     *) echo "未知参数: $1" >&2; usage ;;

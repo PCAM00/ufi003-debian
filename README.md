@@ -27,9 +27,11 @@
 | 网络管理 | **NetworkManager**(配 nmtui);host 模式插 RTL8153 自动 DHCP 上网 |
 | SSH | `openssh-server`,开机即开,`PermitRootLogin yes`,首次启动重新生成 host key |
 | WiFi | **默认开着**(射频不关);要关用 `nmcli radio wifi off`(状态会保存),驱动/固件全保留 |
+| **热点** | 预置 `ufi-hotspot` 连接:**SSID `ufi`** / WPA2 `12345678` / **10.42.0.1/24** / DHCP 10.42.0.10-100 / **不做 NAT**。<br>开:`nmtui` → Activate a connection → `ufi-hotspot`,或 `usb-mode.sh hotspot on` |
 | 登录提示 | `/etc/motd` 只留一行系统名;USB 角色 + IP 由 `/etc/profile.d/00-usb-ip.sh` 动态打印 |
 | /tmp | **在 eMMC 上**(不做 tmpfs 内存盘,避免 464MB 机器把 /tmp 写爆) |
 | 精简 | 不装推荐包、不落 doc/man/info/locale;装 `net-tools`(ifconfig)、curl、nano、less、usbutils、rsync;zram 300%;journal 上限 32M |
+| 省空间 | `mkfs.ext4 -m 0`(不预留 5% 给 root,4GB 上省 ~180MB)+ 删 `/usr/share/i18n`、perl unicore、python test/`__pycache__` |
 | 主从切换 | `/root/usb-mode.sh host\|gadget\|status` |
 
 ## 两块板子(每次构建出两个 release)
@@ -55,7 +57,9 @@ boot 镜像由 `.github/build-oc-modem.sh` 按板子生成:DTB 从内核 deb 里
 2. `adreno_device.c` 打 [headless 补丁](https://github.com/nerv-notebook/msm8916-headless-gpu):
    mdss 缺失/disabled 时自主注册 dummy msm master
 3. DTB 里 `&gpu { status = "okay" }`
-4. rootfs 装 Mesa freedreno 用户态 + `/etc/modules-load.d/gpu.conf`(自动加载 `msm`)
+4. rootfs 装 Mesa freedreno 用户态 —— 必须**四个包齐全**,少一个就跑不起来:
+   `libegl1`(GLVND loader,提供 `libEGL.so.1`)、`libgl1-mesa-dri`(freedreno 驱动本体)、
+   `libgbm1`、`libgles2`、`libegl-mesa0`;外加 `/etc/modules-load.d/gpu.conf` 自动加载 `msm`
 
 验证:
 
@@ -71,7 +75,11 @@ python3 /root/gpu-test/benchmark_gpu.py
 - root / `1234`(请 `passwd` 改掉)
 - gadget 模式:RNDIS `usb*` = 静态 **10.42.0.1/24**,对端电脑设 **10.42.0.2/24**
 - WiFi:默认开着。连网:`nmtui`,或 `nmcli device wifi connect <SSID> password <密码>`
-  (不预置任何热点/AP 配置)
+- 热点(调试用):SSID **ufi** / 密码 `12345678` / 本机 **10.42.0.1/24**,
+  客户端由 dnsmasq 发 10.42.0.10-100 的地址,**不发默认网关(无 NAT)**。
+  开:`nmtui` 里选 `ufi-hotspot`,或 `/root/usb-mode.sh hotspot on`;关:`hotspot off`。
+  开热点时会自动断开 WiFi 客户端连接(同一颗射频不能既是 STA 又是 AP),
+  并临时让 RNDIS 让位(两者都是 10.42.0.1/24)。
 
 ## IMEI(modem 变体)
 

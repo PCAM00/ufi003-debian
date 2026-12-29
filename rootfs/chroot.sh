@@ -39,13 +39,15 @@ apt-get -y install --no-install-recommends \
     openssh-server \
     zram-tools fake-hwclock systemd-timesyncd \
     iproute2 iputils-ping curl nano less usbutils rsync \
-    libdrm-freedreno1 libgbm1 libegl-mesa0 libgles2 python3 \
+    libdrm-freedreno1 libgbm1 libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri python3 \
+    dnsmasq \
     $EXTRA
 
 echo "=============================================================="
 echo "[3/8] 安装项目自带 deb(固件/工具)+ 内核"
 echo "=============================================================="
 apt-get -y install /tmp/*.deb
+
 
 echo "=============================================================="
 echo "[4/8] locale / 时区"
@@ -74,6 +76,10 @@ sed -i 's/^#\?PERCENT=.*/PERCENT=300/' /etc/default/zramswap
 mkdir -p /etc/systemd/journald.conf.d
 printf '[Journal]\nSystemMaxUse=32M\n' > /etc/systemd/journald.conf.d/10-size.conf
 echo -n > /etc/resolv.conf
+
+# dnsmasq 只当热点的 DHCP 服务器(模板单元按需启动),屏蔽发行版自带的常驻服务
+systemctl disable dnsmasq.service >/dev/null 2>&1 || true
+systemctl mask dnsmasq.service >/dev/null 2>&1 || true
 
 echo "=============================================================="
 echo "[7/8] 按变体处理 modem / 服务"
@@ -142,6 +148,17 @@ echo "[8/8] 清理 + 生成校验报告"
 echo "=============================================================="
 rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
 apt-get clean
+# ---- 省空间 ----
+# locale 已生成,i18n 源数据/charmaps 不再需要(约 25MB)
+rm -rf /usr/share/i18n /usr/share/groff /usr/share/lintian /usr/share/bash-completion
+# perl 的 Unicode 表(只有 unicore 是大头,别删整个 perl,dpkg 维护脚本要用)
+rm -rf /usr/lib/aarch64-linux-gnu/perl/*/unicore 2>/dev/null || true
+# python 的标准库测试套件 + 编译缓存
+rm -rf /usr/lib/python3.*/test /usr/lib/python3.*/lib2to3 2>/dev/null || true
+find /usr/lib/python3.* -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
+# 注意:Debian 13 的 libgl1-mesa-dri 只有 libdril_dri.so 一个真文件,
+# 其余 *_dri.so 全是指向它的软链 —— 千万不要按名字删,否则会把唯一的实现删掉、
+# GPU 直接不可用。这个包总共才 307KB,没有裁剪价值,保持原样。
 
 set +e
 {
@@ -164,7 +181,7 @@ set +e
     echo
     echo "== 关键包 =="
     for p in network-manager openssh-server wpasupplicant zram-tools nftables net-tools \
-             modemmanager rmtfs qrtr-tools openstick-utils openstick-firmware; do
+             dnsmasq modemmanager rmtfs qrtr-tools openstick-utils openstick-firmware; do
         printf '%-22s %s\n' "$p" "$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null || echo '(未安装)')"
     done
     printf '%-22s ' linux-image
@@ -222,7 +239,9 @@ cat <<EOF > /tmp/info.md
 - 默认用户名: root
 - 默认密码: $PASSWORD
 - RNDIS 地址: 静态 10.42.0.1/24(gadget 模式;对端设 10.42.0.2/24,不做 NAT)
-- WiFi: 默认开(nmcli radio wifi off 可关;不预置任何热点配置)
+- WiFi: 默认开(nmcli radio wifi off 可关)
+- 热点: nmtui 里选 ufi-hotspot,或 /root/usb-mode.sh hotspot on|off
+        SSID ufi / WPA2 / 10.42.0.1/24 / DHCP 10.42.0.10-100 / 不做 NAT
 - USB 主从切换: /root/usb-mode.sh host | gadget | status
 - IMEI: /root/imei.sh status|get|set|backup(改号走 DIAG,详见脚本头注释)
 - apt 源: 仅阿里云
