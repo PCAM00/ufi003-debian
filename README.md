@@ -9,7 +9,7 @@
 
 上游:[KyonLi/ufi003-debian](https://github.com/KyonLi/ufi003-debian);
 内核用本仓库配套的 fork **[PCAM00/ufi003-kernel](https://github.com/PCAM00/ufi003-kernel)**
-(release `kernel-gpu-1`,见下方 GPU 说明)。
+(release `kernel-ch343-1`,含 CH343 USB 串口驱动,见下方)。
 
 改过的部分见 `overlay/`(配置与脚本)、`rootfs/chroot.sh`(装包与定制)、
 `deb-pkgs/repack-nomodem.sh`(精简官方 deb)。

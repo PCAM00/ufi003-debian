@@ -12,7 +12,7 @@
 set -e
 set -o pipefail
 
-KERNEL_TAG="${KERNEL_TAG:-kernel-gpu-1}"
+KERNEL_TAG="${KERNEL_TAG:-kernel-ch343-1}"
 BASE="${KERNEL_BASE:-https://github.com/PCAM00/ufi003-kernel/releases/download/${KERNEL_TAG}}"
 BOARD="${BOARD:-ufi003}"
 DTB_NAME="${DTB_NAME:-msm8916-thwc-ufi003}"

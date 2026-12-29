@@ -25,7 +25,7 @@ DIST=trixie
 # 由 overlay/etc/apt/sources.list 覆盖,与这里无关。
 BOOTSTRAP_MIRROR="http://deb.debian.org/debian"
 
-KERNEL_TAG="${KERNEL_TAG:-kernel-gpu-1}"
+KERNEL_TAG="${KERNEL_TAG:-kernel-ch343-1}"
 KERNEL_BASE="https://github.com/PCAM00/ufi003-kernel/releases/download/${KERNEL_TAG}"
 BOOT_OC_URL="${KERNEL_BASE}/boot-no-modem-oc.img"   # 无基带 + 1.2GHz(ufi003)
 BOOT_MODEM_URL="${KERNEL_BASE}/boot.img"            # 带基带(原频)
