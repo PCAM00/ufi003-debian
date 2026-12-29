@@ -109,6 +109,12 @@ for u in ModemManager.service openstick-sim-changer.service \
     systemctl mask "$u" >/dev/null 2>&1 || true
 done
 
+# ext4 的 e2scrub 服务在 btrfs 根上没意义(e2fsprogs 默认还会 enable),一起屏蔽
+for u in e2scrub_reap.service e2scrub_all.timer; do
+    systemctl disable "$u" >/dev/null 2>&1 || true
+    systemctl mask "$u" >/dev/null 2>&1 || true
+done
+
 # 该开的服务:ssh / NetworkManager / zram / gadget / 首次扩容
 systemctl enable ssh.service NetworkManager.service zramswap.service 2>/dev/null || true
 systemctl enable openstick-gc-startup.service usb-mode-apply.service openstick-button-monitor.service \
@@ -161,17 +167,20 @@ set +e
     echo "== apt 源 =="
     cat /etc/apt/sources.list
     echo
+    echo "== 文件系统 =="
+    cat /etc/fstab
+    echo
     echo "== 开机启用的 unit =="
     echo "-- multi-user.target.wants --"
     ls -1 /etc/systemd/system/multi-user.target.wants/ 2>/dev/null | sort
     echo "-- default.target.wants --"
     ls -1 /etc/systemd/system/default.target.wants/ 2>/dev/null | sort
     echo "-- 被屏蔽的 unit(mask) --"
-    ls -1 /etc/systemd/system/ 2>/dev/null | grep -E '^ModemManager|^openstick-sim|^openstick-startup'
+    ls -1 /etc/systemd/system/ 2>/dev/null | grep -E '^ModemManager|^openstick-sim|^openstick-startup|^e2scrub'
     echo
     echo "== 关键包 =="
     for p in network-manager openssh-server wpasupplicant zram-tools nftables net-tools \
-             dnsmasq modemmanager rmtfs qrtr-tools openstick-utils openstick-firmware; do
+             dnsmasq btrfs-progs modemmanager rmtfs qrtr-tools openstick-utils openstick-firmware; do
         printf '%-22s %s\n' "$p" "$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null || echo '(未安装)')"
     done
     printf '%-22s ' linux-image
@@ -226,7 +235,7 @@ cat <<EOF > /tmp/info.md
         SSID ufi / WPA2 / 10.42.0.1/24 / DHCP 10.42.0.10-100 / 不做 NAT
 - USB 主从切换: /root/usb-mode.sh host | gadget | status
 - GPU: /dev/dri/renderD128(Adreno 306,OpenGL ES 3.0),测试 python3 /root/gpu-test/test_adreno_3d.py
-- 文件系统: btrfs + zstd 透明压缩(compress=zstd:3)
+- 文件系统: btrfs + zstd 透明压缩(compress=zstd:15)
 - apt 源: 仅阿里云
 - /tmp 在 eMMC 上(非内存盘)
 EOF

@@ -88,6 +88,16 @@ for node in ('mpss@86800000', 'mpss@0'):
     print(f'  去基带: {"已删除 " + node if ok else node + " 不存在"}')
 assert 'mpss@86800000' not in src and '\tmpss@0 {' not in src, 'mpss 没删干净'
 
+# 光删保留内存还不够:remoteproc@4080000 (qcom,msm8916-mss-pil) 仍是 status=okay,
+# 会去 probe 已删掉的 modem 固件 → 直接把它 status 改成 disabled。
+m = re.search(r'remoteproc@4080000 \{.*?status = "okay";', src, re.S)
+if m:
+    block = m.group(0).replace('status = "okay";', 'status = "disabled";', 1)
+    src = src[:m.start()] + block + src[m.end():]
+    print('  去基带: remoteproc@4080000 status -> disabled')
+else:
+    print('  去基带: 未找到 remoteproc@4080000(跳过)')
+
 # 原频版 DTB = 删过 mpss、不加 OPP
 open('base.dts', 'w', encoding='utf-8').write(src)
 

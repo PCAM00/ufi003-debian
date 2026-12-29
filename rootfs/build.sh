@@ -134,14 +134,22 @@ SIZE=$(( $(du -ms "${WORK}" | cut -f1) + 100 ))
 echo "    ${WORK} $(du -ms "${WORK}" | cut -f1)MB -> 镜像 ${SIZE}MB"
 dd if=/dev/zero of=debian-ufi003.img bs=1M count="$SIZE"
 # 根文件系统 = btrfs + zstd 压缩:整个 rootfs 透明压缩(挂载级开关,不用逐文件打标记)
-# fstab 里也带 compress=zstd:3(见 overlay/etc/fstab),以后写的新文件同样压缩
+# fstab 里也带 compress=zstd:15(见 overlay/etc/fstab),以后写的新文件同样压缩
 mkfs.btrfs -f -L rootfs -U "$UUID" debian-ufi003.img >/dev/null
 mkdir -p build
-mount -o compress=zstd:3 debian-ufi003.img build
+mount -o compress=zstd:15 debian-ufi003.img build
 rsync -aH "${WORK}/" build/
 sync
-echo "    压缩后占用: $(du -sh build | cut -f1)  (原始 ${SIZE}MB)"
+# du 在 btrfs 上不反映压缩后的实际占用,用 btrfs filesystem usage 看
+echo "    压缩后占用: $(btrfs filesystem usage -b build 2>/dev/null | awk -F: '/Used:/{print $2+0; exit}' || true) B  (原始 ${SIZE}MB)"
 umount build
+# 构建期自检:btrfs 镜像必须能通过 btrfs check,别把坏镜像上传
+BCHK=$(mktemp)
+if ! btrfs check --readonly debian-ufi003.img >"$BCHK" 2>&1; then
+    cat "$BCHK"; echo "!! btrfs check 失败" >&2; exit 1
+fi
+grep -E 'file data blocks allocated|referenced' "$BCHK"
+rm -f "$BCHK"
 img2simg debian-ufi003.img "${IMG_OUT}"
 rm -rf debian-ufi003.img build
 ls -lh "${IMG_OUT}"
