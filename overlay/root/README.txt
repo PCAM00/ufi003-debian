@@ -75,7 +75,8 @@ apt 源      仅阿里云 (mirrors.aliyun.com)
   - 不落 doc/man/info/locale(/etc/dpkg/dpkg.cfg.d/01-nodoc)
   - /tmp 在 eMMC 上(不做内存盘,免得小内存机器把 /tmp 写爆)
   - 常用工具:net-tools(ifconfig)/ curl / nano / less / usbutils / rsync
-  - ext4 不预留 5% 给 root(mkfs -m 0),4GB eMMC 上多出约 180MB 可用空间
+  - rootfs 是 btrfs + zstd 透明压缩(compress=zstd:3),比 ext4 省空间
+  - 首启自动扩容用的是 btrfs filesystem resize max /
   - zram 交换 = 内存的 300%,lzo-rle(小内存机器很有用)
   - systemd journal 上限 32M,不会无限写 eMMC
     (/etc/systemd/journald.conf.d/10-size.conf)

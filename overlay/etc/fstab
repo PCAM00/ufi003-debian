@@ -1,1 +1,1 @@
-PARTUUID=a7ab80e8-e9d1-e8cd-f157-93f69b1d141e / ext4 defaults,noatime,errors=remount-ro 0 1
+PARTUUID=a7ab80e8-e9d1-e8cd-f157-93f69b1d141e / btrfs defaults,noatime,compress=zstd:3 0 0

@@ -31,7 +31,8 @@
 | 登录提示 | `/etc/motd` 只留一行系统名;USB 角色 + IP 由 `/etc/profile.d/00-usb-ip.sh` 动态打印 |
 | /tmp | **在 eMMC 上**(不做 tmpfs 内存盘,避免 464MB 机器把 /tmp 写爆) |
 | 精简 | 不装推荐包、不落 doc/man/info/locale;装 `net-tools`(ifconfig)、curl、nano、less、usbutils、rsync;zram 300%;journal 上限 32M |
-| 省空间 | `mkfs.ext4 -m 0`(不预留 5% 给 root,4GB 上省 ~180MB)+ 删 `/usr/share/i18n`、perl unicore、python test/`__pycache__` |
+| 文件系统 | **btrfs + zstd 透明压缩**(`compress=zstd:3`,整个 rootfs 自动压) —— 比 ext4 省一大截;首启用 `btrfs filesystem resize max /` 扩到整块 eMMC |
+| 省空间 | 删 `/usr/share/i18n`、perl unicore、python test/`__pycache__`;btrfs 压缩 |
 | 主从切换 | `/root/usb-mode.sh host\|gadget\|status` |
 
 ## 两块板子(每次构建出两个 release)

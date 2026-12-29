@@ -128,16 +128,19 @@ echo "🔗 [linux-headers & linux-libc-dev]($K_DEV_URL)" >> "info.md"
 rm -rf "${WORK}"/tmp/* "${WORK}/root/.bash_history"
 
 echo "=============================================================="
-echo "[7/7] 生成 ext4 / sparse 镜像"
+echo "[7/7] 生成 btrfs(zstd) / sparse 镜像"
 echo "=============================================================="
 SIZE=$(( $(du -ms "${WORK}" | cut -f1) + 100 ))
 echo "    ${WORK} $(du -ms "${WORK}" | cut -f1)MB -> 镜像 ${SIZE}MB"
 dd if=/dev/zero of=debian-ufi003.img bs=1M count="$SIZE"
-# -m 0:不保留 root 专用块。默认 5% 在 4GB eMMC 上白占约 180MB,本机只有 root 用。
-mkfs.ext4 -q -m 0 -L rootfs -U "$UUID" debian-ufi003.img
+# 根文件系统 = btrfs + zstd 压缩:整个 rootfs 透明压缩(挂载级开关,不用逐文件打标记)
+# fstab 里也带 compress=zstd:3(见 overlay/etc/fstab),以后写的新文件同样压缩
+mkfs.btrfs -f -L rootfs -U "$UUID" debian-ufi003.img >/dev/null
 mkdir -p build
-mount debian-ufi003.img build
+mount -o compress=zstd:3 debian-ufi003.img build
 rsync -aH "${WORK}/" build/
+sync
+echo "    压缩后占用: $(du -sh build | cut -f1)  (原始 ${SIZE}MB)"
 umount build
 img2simg debian-ufi003.img "${IMG_OUT}"
 rm -rf debian-ufi003.img build

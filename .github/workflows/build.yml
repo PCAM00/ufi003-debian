@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo apt-get -y update
           sudo apt-get -y install debootstrap debian-archive-keyring binfmt-support qemu-user-static android-sdk-libsparse-utils
-          sudo apt-get -y install gcc-arm-none-eabi device-tree-compiler python3-pycryptodome curl xz-utils
+          sudo apt-get -y install gcc-arm-none-eabi device-tree-compiler python3-pycryptodome curl xz-utils btrfs-progs
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost || true
           df -h /
 
@@ -88,9 +88,22 @@ jobs:
             aboot/emmc_appsboot-test-signed.mbn
             kernel/boot-ufi003-oc.img
             kernel/boot-ufi003.img
-            rootfs/rootfs.img.xz
             rootfs/verify.txt
             rootfs/info.md
+
+      - name: 上传 rootfs.img.xz(单独步骤,大文件带重试)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.version.outputs.VER }}-${{ github.run_number }}-ufi003"
+          for i in 1 2 3 4 5; do
+            if gh release upload "$TAG" rootfs/rootfs.img.xz --clobber; then
+              echo "rootfs 上传成功(第 $i 次)"; exit 0
+            fi
+            echo "rootfs 上传失败,重试 ($i/5)"; sleep 30
+          done
+          echo "rootfs 上传重试 5 次仍失败" >&2; exit 1
 
       - name: Release jz02
         uses: softprops/action-gh-release@v2

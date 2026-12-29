@@ -33,12 +33,34 @@ apt-get -y install --no-install-recommends \
     zram-tools fake-hwclock systemd-timesyncd \
     iproute2 iputils-ping curl nano less usbutils rsync \
     libdrm-freedreno1 libgbm1 libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri python3 \
-    dnsmasq
+    dnsmasq btrfs-progs
 
 echo "=============================================================="
 echo "[3/8] 安装项目自带 deb(精简固件/工具)+ 内核"
 echo "=============================================================="
 apt-get -y install /tmp/*.deb
+
+# openstick 自带的扩容脚本只认 ext3/ext4;换成支持 btrfs 的版本
+# (deb 刚装完会把 overlay 里的文件覆盖掉,所以必须在这里写)
+cat > /usr/sbin/openstick-expanddisk-startup.sh <<'EOS'
+#!/bin/sh
+# 根分区首启自动扩到整块 eMMC(支持 btrfs / ext4)
+get_root_mount_block() {
+  awk '{if ($2 == "/") { print $1, $3; exit; }}' /proc/mounts
+}
+main() {
+  set -- $(get_root_mount_block)
+  BLOCK="$1"
+  FSTYPE="$2"
+  case "$FSTYPE" in
+    btrfs)     logger "Resizing root $BLOCK(btrfs): btrfs filesystem resize max /"; btrfs filesystem resize max / ;;
+    ext3|ext4) logger "Resizing root $BLOCK($FSTYPE): resize2fs"; resize2fs "$BLOCK" ;;
+    *)         logger "rootfs is $FSTYPE, skip auto resize" ;;
+  esac
+}
+main
+EOS
+chmod 755 /usr/sbin/openstick-expanddisk-startup.sh
 
 echo "=============================================================="
 echo "[4/8] locale / 时区"
@@ -204,6 +226,7 @@ cat <<EOF > /tmp/info.md
         SSID ufi / WPA2 / 10.42.0.1/24 / DHCP 10.42.0.10-100 / 不做 NAT
 - USB 主从切换: /root/usb-mode.sh host | gadget | status
 - GPU: /dev/dri/renderD128(Adreno 306,OpenGL ES 3.0),测试 python3 /root/gpu-test/test_adreno_3d.py
+- 文件系统: btrfs + zstd 透明压缩(compress=zstd:3)
 - apt 源: 仅阿里云
 - /tmp 在 eMMC 上(非内存盘)
 EOF
