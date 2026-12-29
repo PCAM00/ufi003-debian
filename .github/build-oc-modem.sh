@@ -112,7 +112,7 @@ case "$CHECK" in
 esac
 
 python3 - <<'PY'
-import struct, hashlib
+import os, struct, hashlib
 d = open('boot.img', 'rb').read()
 assert d[:8] == b'ANDROID!', '不是 Android boot 镜像'
 ksize,kaddr,rsize,raddr,ssize,saddr,tags,page,hver,osver = struct.unpack_from('<10I', d, 8)
