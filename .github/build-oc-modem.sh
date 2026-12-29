@@ -27,9 +27,13 @@ trap 'rm -rf "$WORK"' EXIT
 cd "$WORK"
 
 echo "==> [1/4] 下载 boot.img 与内核 deb(BOARD=$BOARD,DTB=$DTB_NAME)"
+# 不用 api.github.com 查资产名:CI runner 的出口 IP 常被未鉴权限流返回 403。
+# release 页面的 expanded_assets 是公开 HTML,不鉴权、不限流,稳定得多。
 if [ -z "${DEB_NAME:-}" ]; then
-    DEB_NAME=$(curl -fsSL "https://api.github.com/repos/PCAM00/ufi003-kernel/releases/tags/${KERNEL_TAG}" \
-        | python3 -c "import sys,json;print(next(a['name'] for a in json.load(sys.stdin)['assets'] if a['name'].startswith('linux-image-')))")
+    DEB_NAME=$(curl -fsSL --retry 3 --retry-all-errors \
+        "https://github.com/PCAM00/ufi003-kernel/releases/expanded_assets/${KERNEL_TAG}" \
+        | grep -oE 'linux-image-[^"<>/]+_arm64\.deb' | sed -n '1p')
+    [ -n "$DEB_NAME" ] || { echo "!! 取不到内核 deb 名(release ${KERNEL_TAG} 页面异常)" >&2; exit 1; }
     echo "    deb = $DEB_NAME"
 fi
 wget -q -O boot.img "${DL}${BASE}/boot.img"

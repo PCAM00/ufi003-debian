@@ -55,8 +55,11 @@ if [ ! -s ../kernel/boot-base.img ]; then
     wget -q -O ../kernel/boot-base.img "$BOOT_MODEM_URL"
 fi
 if [ ! -f ../kernel/linux-image-*.deb ]; then
-    DEB=$(curl -fsSL "https://api.github.com/repos/PCAM00/ufi003-kernel/releases/tags/${KERNEL_TAG}" \
-        | python3 -c "import sys,json;print(next(a['name'] for a in json.load(sys.stdin)['assets'] if a['name'].startswith('linux-image-')))")
+    # 同 .github/build-oc-modem.sh:走 release 页 HTML,避开 API 的 403 限流
+    DEB=$(curl -fsSL --retry 3 --retry-all-errors \
+        "https://github.com/PCAM00/ufi003-kernel/releases/expanded_assets/${KERNEL_TAG}" \
+        | grep -oE 'linux-image-[^"<>/]+_arm64\.deb' | sed -n '1p')
+    [ -n "$DEB" ] || { echo "!! 取不到内核 deb 名" >&2; exit 1; }
     echo "    内核 deb:$DEB"
     wget -q -P ../kernel "${KERNEL_BASE}/$DEB"
 fi
